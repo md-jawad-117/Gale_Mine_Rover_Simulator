@@ -1,0 +1,10 @@
+{
+  "model": "reference.xml",
+  "chassis": "chassis",
+  "wheels": [
+    {"geom": "fl_tread", "actuator": "fl_drive", "axis_sign": 1},
+    {"geom": "fr_tread", "actuator": "fr_drive", "axis_sign": 1},
+    {"geom": "rl_tread", "actuator": "rl_drive", "axis_sign": 1},
+    {"geom": "rr_tread", "actuator": "rr_drive", "axis_sign": 1}
+  ]
+}

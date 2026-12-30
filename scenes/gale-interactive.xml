@@ -1,0 +1,9 @@
+<mujoco>
+  <include file="gale-region.xml"/>
+  <include file="gale-view.xml"/>
+  <asset>
+    <texture name="near_gravel" type="2d" builtin="flat" rgb1=".5 .5 .5" width="1024" height="1024"/>
+    <material name="near_ground" texture="near_gravel" rgba=".83 .65 .53 1" specular="0" shininess="0"/>
+    <mesh name="near_detail_grid" file="gale-smooth.msh" inertia="shell" maxhullvert="24"/>
+  </asset>
+</mujoco>

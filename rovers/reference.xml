@@ -1,0 +1,38 @@
+<mujoco model="reference_rover">
+  <default>
+    <default class="reference_wheel">
+      <joint type="hinge" axis="0 1 0" damping=".03" armature=".03"/>
+      <geom type="cylinder" size=".24 .075" euler="90 0 0" mass="2" rgba=".19 .20 .22 1"
+            priority="1" friction=".72 .004 .0001"/>
+    </default>
+  </default>
+  <worldbody>
+    <body name="chassis" pos="0 0 .38">
+      <freejoint/>
+      <geom type="box" size=".55 .31 .11" mass="42" rgba=".88 .66 .32 1"/>
+      <geom type="box" pos=".20 0 .14" size=".18 .18 .035" mass=".5" rgba=".15 .24 .31 1"/>
+      <geom name="front_bumper" type="box" pos=".70 0 -.07" size=".13 .34 .045" mass=".18" friction=".18 .003 .0001" rgba=".21 .28 .30 1"/>
+      <geom name="rear_bumper" type="box" pos="-.70 0 -.07" size=".13 .34 .045" mass=".18" friction=".18 .003 .0001" rgba=".21 .28 .30 1"/>
+      <geom type="box" pos=".76 .24 -.01" size=".045 .055 .019" contype="0" conaffinity="0" mass="0" rgba="1 .86 .58 1"/>
+      <geom type="box" pos=".76 -.24 -.01" size=".045 .055 .019" contype="0" conaffinity="0" mass="0" rgba="1 .86 .58 1"/>
+      <body name="front_left" pos=".46 .39 -.10" childclass="reference_wheel">
+        <joint name="fl_spin"/><geom name="fl_tread"/>
+      </body>
+      <body name="front_right" pos=".46 -.39 -.10" childclass="reference_wheel">
+        <joint name="fr_spin"/><geom name="fr_tread"/>
+      </body>
+      <body name="rear_left" pos="-.46 .39 -.10" childclass="reference_wheel">
+        <joint name="rl_spin"/><geom name="rl_tread"/>
+      </body>
+      <body name="rear_right" pos="-.46 -.39 -.10" childclass="reference_wheel">
+        <joint name="rr_spin"/><geom name="rr_tread"/>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <velocity name="fl_drive" joint="fl_spin" kv="12" forcerange="-12 12" ctrlrange="-20 20"/>
+    <velocity name="fr_drive" joint="fr_spin" kv="12" forcerange="-12 12" ctrlrange="-20 20"/>
+    <velocity name="rl_drive" joint="rl_spin" kv="12" forcerange="-12 12" ctrlrange="-20 20"/>
+    <velocity name="rr_drive" joint="rr_spin" kv="12" forcerange="-12 12" ctrlrange="-20 20"/>
+  </actuator>
+</mujoco>

@@ -1,0 +1,128 @@
+<mujoco model="gale_survey_rover">
+  <compiler angle="degree"/>
+  <default>
+    <default class="trim">
+      <geom contype="0" conaffinity="0" mass="0" group="2" rgba=".19 .24 .25 1"/>
+    </default>
+    <default class="wheel">
+      <joint type="hinge" axis="0 1 0" damping=".025" armature=".035"/>
+      <geom type="cylinder" size=".27 .082" euler="90 0 0" mass="2.3" contype="4" conaffinity="1"
+            priority="1" friction=".74 .006 .0001" rgba=".094 .10 .102 1"/>
+    </default>
+    <default class="steer">
+      <joint type="hinge" axis="0 0 1" range="-95 95" armature=".03" damping=".22"/>
+    </default>
+    <default class="spring">
+      <joint type="slide" axis="0 0 1" range="-.11 .18" stiffness="740" damping="104"
+             margin=".004" solreflimit=".024 1"/>
+    </default>
+    <default class="rim_servo">
+      <velocity kv="7" forcerange="-23 23" ctrlrange="-24 24"/>
+    </default>
+    <default class="steer_servo">
+      <position kp="115" kv="9" forcerange="-38 38" ctrlrange="-1.65 1.65"/>
+    </default>
+  </default>
+  <worldbody>
+    <body name="chassis" pos="0 0 .47">
+      <freejoint/>
+      <inertial pos="-.03 0 -.07" mass="56" diaginertia="2.7 7.3 8.5"/>
+      <geom name="hull" type="box" size=".64 .34 .12" contype="2" conaffinity="1" rgba=".22 .28 .29 1"/>
+      <geom name="front_bumper" type="capsule" fromto=".86 -.28 -.075 .86 .28 -.075"
+            size=".053" contype="2" conaffinity="1" friction=".22 .004 .0001" rgba=".20 .22 .22 1"/>
+      <geom name="rear_bumper" type="capsule" fromto="-.86 -.28 -.075 -.86 .28 -.075"
+            size=".047" contype="2" conaffinity="1" rgba=".20 .22 .22 1"/>
+      <geom class="trim" type="box" pos="-.05 0 .157" size=".58 .34 .046" rgba=".75 .68 .47 1"/>
+      <geom class="trim" type="box" pos=".43 0 .125" size=".24 .32 .061" euler="0 12 0" rgba=".88 .76 .53 1"/>
+      <geom class="trim" type="box" pos="-.33 0 .217" size=".25 .32 .02" rgba=".14 .23 .29 1"/>
+      <replicate count="7" offset=".067 0 0">
+        <geom class="trim" type="box" pos="-.548 0 .239" size=".0016 .316 .0018" rgba=".50 .57 .59 1"/>
+      </replicate>
+      <replicate count="5" offset="0 .121 0">
+        <geom class="trim" type="box" pos="-.33 -.243 .240" size=".246 .0016 .0018" rgba=".50 .57 .59 1"/>
+      </replicate>
+      <geom class="trim" type="capsule" fromto=".13 0 .17 .08 0 .64" size=".035" rgba=".67 .62 .48 1"/>
+      <geom class="trim" type="box" pos=".11 0 .657" size=".095 .13 .058" rgba=".79 .72 .54 1"/>
+      <geom class="trim" type="cylinder" pos=".21 .072 .658" euler="0 90 0" size=".033 .022" rgba=".11 .14 .15 1"/>
+      <geom class="trim" type="cylinder" pos=".21 -.072 .658" euler="0 90 0" size=".033 .022" rgba=".11 .14 .15 1"/>
+      <geom class="trim" type="capsule" fromto="-.54 .22 .20 -.54 .22 .63" size=".011" rgba=".56 .56 .47 1"/>
+      <geom class="trim" type="sphere" pos="-.54 .22 .64" size=".024" rgba=".84 .46 .24 1"/>
+      <replicate count="2" offset="0 .49 0">
+        <geom class="trim" type="box" pos=".656 -.245 .095" size=".022 .071 .024" rgba="1 .92 .72 1"/>
+        <geom class="trim" type="box" pos="-.657 -.245 .045" size=".012 .053 .02" rgba=".64 .22 .12 1"/>
+      </replicate>
+      <replicate count="2" offset="0 .69 0">
+        <geom class="trim" type="capsule" fromto="-.52 -.345 -.015 .51 -.345 -.015" size=".024" rgba=".67 .60 .46 1"/>
+        <geom class="trim" type="box" pos="-.03 -.352 -.073" size=".22 .024 .018" rgba=".64 .36 .17 1"/>
+      </replicate>
+      <replicate count="2" offset="-1.24 0 0" sep="_">
+        <replicate count="2" offset="0 -.72 0" sep="_">
+          <site name="arm_mount" pos=".62 .36 -.105" size=".015" group="5"/>
+          <site name="shock_mount" pos=".62 .36 .175" size=".015" group="5"/>
+        </replicate>
+      </replicate>
+      <replicate count="2" offset="-1.24 0 0" sep="_">
+        <replicate count="2" offset="0 -1.48 0" sep="_">
+          <body name="bogie" pos=".62 .74 -.135">
+            <inertial pos="0 0 .05" mass=".7" diaginertia=".002 .002 .001"/>
+            <joint class="spring" name="suspension"/>
+            <site name="arm_carrier" pos="0 0 0" size=".015" group="5"/>
+            <site name="shock_carrier" pos="0 0 .055" size=".015" group="5"/>
+            <geom class="trim" type="capsule" fromto="0 0 0 0 0 .101" size=".043" rgba=".52 .54 .50 1"/>
+            <body name="knuckle">
+              <inertial pos="0 0 0" mass=".6" diaginertia=".001 .001 .001"/>
+              <joint class="steer" name="azimuth"/>
+              <geom class="trim" name="axle_stub" type="cylinder" euler="90 0 0" size=".046 .108" rgba=".71 .64 .46 1"/>
+              <body name="wheel">
+                <joint class="wheel" name="spin"/>
+                <geom class="wheel" name="tire"/>
+                <geom class="trim" type="cylinder" euler="90 0 0" size=".159 .087" rgba=".43 .43 .37 1"/>
+                <geom class="trim" type="cylinder" euler="90 0 0" size=".063 .098" rgba=".72 .64 .46 1"/>
+                <replicate count="12" euler="0 30 0">
+                  <geom class="trim" type="box" pos="0 0 .267" size=".025 .083 .011" rgba=".145 .145 .132 1"/>
+                  <geom class="trim" type="box" pos="0 0 .115" size=".017 .090 .012" rgba=".27 .29 .28 1"/>
+                </replicate>
+              </body>
+            </body>
+          </body>
+        </replicate>
+      </replicate>
+    </body>
+  </worldbody>
+  <tendon>
+    <spatial name="arm_fl" width=".026" rgba=".31 .35 .34 1">
+      <site site="arm_mount_0_0"/><site site="arm_carrier_0_0"/>
+    </spatial>
+    <spatial name="arm_fr" width=".026" rgba=".31 .35 .34 1">
+      <site site="arm_mount_1_0"/><site site="arm_carrier_1_0"/>
+    </spatial>
+    <spatial name="arm_rl" width=".026" rgba=".31 .35 .34 1">
+      <site site="arm_mount_0_1"/><site site="arm_carrier_0_1"/>
+    </spatial>
+    <spatial name="arm_rr" width=".026" rgba=".31 .35 .34 1">
+      <site site="arm_mount_1_1"/><site site="arm_carrier_1_1"/>
+    </spatial>
+    <spatial name="shock_fl" width=".016" rgba=".58 .59 .55 1">
+      <site site="shock_mount_0_0"/><site site="shock_carrier_0_0"/>
+    </spatial>
+    <spatial name="shock_fr" width=".016" rgba=".58 .59 .55 1">
+      <site site="shock_mount_1_0"/><site site="shock_carrier_1_0"/>
+    </spatial>
+    <spatial name="shock_rl" width=".016" rgba=".58 .59 .55 1">
+      <site site="shock_mount_0_1"/><site site="shock_carrier_0_1"/>
+    </spatial>
+    <spatial name="shock_rr" width=".016" rgba=".58 .59 .55 1">
+      <site site="shock_mount_1_1"/><site site="shock_carrier_1_1"/>
+    </spatial>
+  </tendon>
+  <actuator>
+    <velocity name="fl_drive" class="rim_servo" joint="spin_0_0"/>
+    <velocity name="fr_drive" class="rim_servo" joint="spin_1_0"/>
+    <velocity name="rl_drive" class="rim_servo" joint="spin_0_1"/>
+    <velocity name="rr_drive" class="rim_servo" joint="spin_1_1"/>
+    <position name="fl_steer" class="steer_servo" joint="azimuth_0_0"/>
+    <position name="fr_steer" class="steer_servo" joint="azimuth_1_0"/>
+    <position name="rl_steer" class="steer_servo" joint="azimuth_0_1"/>
+    <position name="rr_steer" class="steer_servo" joint="azimuth_1_1"/>
+  </actuator>
+</mujoco>

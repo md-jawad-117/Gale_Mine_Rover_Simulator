@@ -1,0 +1,37 @@
+{
+  "credit": "NASA/JPL-Caltech/University of Arizona (HiRISE)",
+  "source_catalog": "https://www.uahirise.org/dtm/dtm.php?ID=ESP_040770_1755",
+  "source_dtm": "DTEEC_040770_1755_039280_1755_A01",
+  "processed_elevation": "https://huggingface.co/datasets/codepawl/mars-hirise-terrain/resolve/main/sites/gale-bagnold-dunes/gale-bagnold-dunes_height.png",
+  "processed_orthoimage": "https://huggingface.co/datasets/codepawl/mars-hirise-terrain/resolve/main/sites/gale-bagnold-dunes/gale-bagnold-dunes_ortho.jpg",
+  "elevation_png_sha256": "3a784af6310f5984244395565c36f16ea5d62948e0fc83c161c5c77a198119f9",
+  "orthoimage_jpg_sha256": "b63d1c4e7fee5fa745f061e74af4c0881421bb4748a9e322a65171cbf6c8fb21",
+  "center_lat_deg": -4.760779,
+  "center_lon_east_deg": 137.418002,
+  "corners_lat_lon_east_deg_nw_ne_se_sw": [
+    [
+      -4.743301,
+      137.400523
+    ],
+    [
+      -4.743301,
+      137.43548
+    ],
+    [
+      -4.778258,
+      137.43548
+    ],
+    [
+      -4.778258,
+      137.400523
+    ]
+  ],
+  "source_samples_per_side": 2049,
+  "simulation_samples_per_side": 1025,
+  "post_spacing_m": 2.0236,
+  "extent_m": 2072.1664,
+  "scene_z0_source_elevation_m": -4022.845960173953,
+  "scene_relief_m": 508.30762188143717,
+  "scene_axes": "+X east, +Y north, +Z up",
+  "orthoimage_note": "Single red-filter band, displayed with a warm simulation tint."
+}

@@ -1,0 +1,20 @@
+<mujoco model="gale_bagnold_region">
+  <option timestep=".002" gravity="0 0 -3.71" integrator="implicitfast"/>
+  <statistic center="0 0 240" extent="1540"/>
+  <visual>
+    <headlight ambient=".48 .46 .43" diffuse=".22 .21 .20" specular="0 0 0"/>
+    <map znear=".00006" zfar="5" fogstart="1.0" fogend="2.5"/>
+    <rgba haze=".59 .42 .32 1"/>
+    <global azimuth="125" elevation="-48" fovy="53" offwidth="1280" offheight="800"/>
+  </visual>
+  <asset>
+    <texture name="sky" type="skybox" builtin="gradient" rgb1=".60 .43 .33" rgb2=".26 .23 .24" width="256" height="256"/>
+    <texture name="hirise_red" type="2d" file="gale-region-ortho.png"/>
+    <material name="martian_surface" texture="hirise_red" rgba=".87 .69 .55 1" specular="0" shininess="0"/>
+    <hfield name="bagnold_region" file="gale-region.hfield" size="1036.0832 1036.0832 508.307622 5"/>
+  </asset>
+  <worldbody>
+    <light name="sun" pos="-200 -300 400" dir=".52 .44 -.63" diffuse=".74 .68 .58" specular="0 0 0" directional="true" castshadow="false"/>
+    <geom name="gale_surface" type="hfield" hfield="bagnold_region" material="martian_surface" friction=".7 .005 .0001"/>
+  </worldbody>
+</mujoco>

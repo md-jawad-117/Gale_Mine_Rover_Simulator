@@ -1,0 +1,10 @@
+{
+  "model": "survey.xml",
+  "chassis": "chassis",
+  "wheels": [
+    {"geom": "tire_0_0", "actuator": "fl_drive", "steering": "fl_steer", "side": "left"},
+    {"geom": "tire_1_0", "actuator": "fr_drive", "steering": "fr_steer", "side": "right"},
+    {"geom": "tire_0_1", "actuator": "rl_drive", "steering": "rl_steer", "side": "left"},
+    {"geom": "tire_1_1", "actuator": "rr_drive", "steering": "rr_steer", "side": "right"}
+  ]
+}

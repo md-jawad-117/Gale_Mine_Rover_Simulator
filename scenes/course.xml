@@ -1,0 +1,19 @@
+<mujoco model="gale_mobility_course">
+  <option timestep=".002" gravity="0 0 -3.71" integrator="implicitfast"/>
+  <visual>
+    <headlight ambient=".36 .30 .27" diffuse=".58 .53 .49"/>
+    <rgba haze=".42 .25 .18 1"/>
+  </visual>
+  <asset>
+    <texture name="sky" type="skybox" builtin="gradient" rgb1=".53 .32 .24" rgb2=".14 .10 .13" width="256" height="256"/>
+  </asset>
+  <worldbody>
+    <light pos="-4 -4 10" dir=".15 .15 -1" directional="true"/>
+    <geom name="catch_floor" type="plane" pos="0 0 -.45" size="40 40 .1" rgba=".30 .17 .12 1"/>
+    <geom name="firm_surface" type="box" pos="0 -5 -.13" size="12 2 .13" rgba=".54 .37 .27 1" contype="0" conaffinity="0"/>
+    <geom name="sand_surface" type="box" pos="0 0 -.13" size="12 2 .13" rgba=".46 .29 .20 1" contype="0" conaffinity="0"/>
+    <geom name="climb_approach" type="box" pos="-8.5 5 -.13" size="3.5 2 .13" rgba=".48 .29 .19 1" contype="0" conaffinity="0"/>
+    <geom name="climb_surface" type="box" pos="3.52079 5 1.70892" size="8.68989 2 .10" euler="0 -12 0" rgba=".48 .29 .19 1" contype="0" conaffinity="0"/>
+    <camera name="overview" pos="-16 -18 15" xyaxes=".75 -.66 0 .35 .39 .85"/>
+  </worldbody>
+</mujoco>

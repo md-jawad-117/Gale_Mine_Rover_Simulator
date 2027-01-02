@@ -24,7 +24,7 @@ class WheelDust:
         if drive.underground:
             return
         elapsed = now-self.last_time
-        if elapsed >= .042:
+        if elapsed >= .036:
             self.last_time = now
             velocity = np.empty(6)
             mj.mj_objectVelocity(model, data, mj.mjtObj.mjOBJ_BODY, drive.chassis, velocity, 0)
@@ -49,7 +49,7 @@ class WheelDust:
             if not 0 <= age < life or scene.ngeom >= scene.maxgeom:
                 continue
             radius = base + age*.43
-            alpha = .17*(1-age/life)**2
+            alpha = .20*(1-age/life)**2
             geom = scene.geoms[scene.ngeom]
             mj.mjv_initGeom(geom, mj.mjtGeom.mjGEOM_ELLIPSOID,
                             np.array([radius, radius, .61*radius]), point + age*drift,

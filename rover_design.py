@@ -30,7 +30,7 @@ STRUCTURE = dict(VISUAL, contype=2, conaffinity=1)
 @dataclass(frozen=True)
 class RoverDesign:
     body: str = "expedition"
-    wheel: str = "trail"
+    wheel: str = "dune"
     damper: str = "coilover"
 
     def cycle(self, part):

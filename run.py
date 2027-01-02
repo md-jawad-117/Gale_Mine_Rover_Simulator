@@ -168,12 +168,17 @@ def trial(args):
 
 def inspect_map(args):
     from drive import SCENES, Drive, launch
+    from flight_research import FlightOptions
 
     if args.overview:
         viewer.launch_from_path(str(ROOT / "scenes" / SCENES[args.site]))
         return
     drive = Drive(args.site, args.rover, args.drive_config, args.spawn, preset=args.preset,
-                  wheel_scale=args.wheel_size/100, design=args.design, earth=args.earth)
+                  wheel_scale=args.wheel_size/100, design=args.design, earth=args.earth, cold_gas=args.cold_gas or args.gas_perception or args.gas_unlimited,
+                  perception=args.gas_perception, ground_assist=not args.no_ground_assist,
+                  flight_options=FlightOptions(seed=args.gas_seed, unlimited=args.gas_unlimited,
+                                               delayed=args.gas_delayed, predictive=not args.gas_pd),
+                  gas_height=args.gas_height, landing=not args.gas_level_only)
     if args.no_stability and drive.stability is not None:
         drive.stability.set_enabled(drive.data, False)
     if args.check:
@@ -199,6 +204,17 @@ def main():
     inspect.add_argument("--drive-config", type=Path, help="wheel mapping JSON; defaults to the rover's .json")
     inspect.add_argument("--spawn", nargs=2, type=float, metavar=("X", "Y"), help="custom Gale spawn in meters")
     inspect.add_argument("--no-stability", action="store_true", help="start with the built-in stability assist disabled")
+    inspect.add_argument("--cold-gas", action="store_true", help="enable airborne roll and pitch stabilization")
+    inspect.add_argument("--gas-perception", action="store_true",
+                         help="start cold gas in onboard LiDAR + IMU mode (P switches predictor)")
+    inspect.add_argument("--gas-unlimited", action="store_true", help="enable jets without force caps, gas supply is always unlimited")
+    inspect.add_argument("--gas-delayed", action="store_true", help="simulate delay, minimum opening and valve lag")
+    inspect.add_argument("--gas-pd", action="store_true", help="use PD instead of predictive control in sensor mode")
+    inspect.add_argument("--gas-seed", type=int, default=843, help="nonnegative landing sensor seed")
+    inspect.add_argument("--no-ground-assist", action="store_true",
+                         help="disable grounded anti-roll jets at startup (Z to toggle)")
+    inspect.add_argument("--gas-height", type=float, default=.35, help="minimum wheel clearance to arm jets (m, default 0.35)")
+    inspect.add_argument("--gas-level-only", action="store_true", help="stay horizontal instead of matching landing terrain")
     drive = commands.add_parser("trial", help="run a straight-line mobility test")
     drive.add_argument("course", choices=COURSES)
     rover_choice = drive.add_mutually_exclusive_group()
@@ -222,12 +238,22 @@ def main():
     preset = args.preset or default_preset
     args.design = None
     if not args.rover and preset in ("survey", "cargo", "geotech"):
-        args.design = replace(default_design(preset), **kit)
+        # Keep the established comparison baseline for controlled trials.
+        defaults = default_design(preset)
+        if args.command == "trial":
+            defaults = replace(defaults, wheel="trail")
+        args.design = replace(defaults, **kit)
     elif kit:
         parser.error("body, wheel style and damper require a Survey or Cargo preset")
     if args.command == "map" and args.rover and args.wheel_size != 100:
         parser.error("set the wheel dimensions in your custom rover MJCF")
     if args.command == "map":
+        if args.gas_seed < 0:
+            parser.error("--gas-seed must be nonnegative")
+        if not math.isfinite(args.gas_height) or args.gas_height <= 0:
+            parser.error("--gas-height must be finite and positive")
+        if (args.cold_gas or args.gas_perception or args.gas_unlimited) and (args.rover or preset == "compact"):
+            parser.error("--cold-gas requires the Survey, Cargo, or Geotech preset")
         inspect_map(args)
     else:
         if not math.isfinite(args.seconds) or args.seconds <= 0 or not math.isfinite(args.speed):

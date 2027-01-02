@@ -127,7 +127,7 @@ class StabilityAssist:
                 points[wheel] = (data.geom_xpos[wheel, 0], data.geom_xpos[wheel, 1], contact.pos[2])
         return touching, list(points.values())
 
-    def update(self, model, data, orientation, soil_support):
+    def update(self, model, data, orientation, soil_support, target=None, navigator=None):
         if not self.enabled:
             data.ctrl[self.motor_ids] = 0.
             self.status = "Off"
@@ -145,14 +145,19 @@ class StabilityAssist:
             self.last_contact = now
         airborne = not touching and now-self.last_contact >= .043
 
-        mj.mj_objectVelocity(model, data, mj.mjtObj.mjOBJ_BODY, self.chassis, self.motion, 0)
-        omega = orientation.T @ self.motion[:3]
-        velocity = self.motion[3:5]
+        if airborne and navigator is not None:
+            orientation = navigator.rotation
+            omega = navigator.gyro
+            velocity = navigator.velocity[:2]
+        else:
+            mj.mj_objectVelocity(model, data, mj.mjtObj.mjOBJ_BODY, self.chassis, self.motion, 0)
+            omega = orientation.T @ self.motion[:3]
+            velocity = self.motion[3:5]
         if self.velocity is not None:
             measured = np.clip((velocity-self.velocity)/elapsed, -10., 10.)
             self.acceleration += (1.-math.exp(-elapsed/.14))*(measured-self.acceleration)
         self.velocity = velocity.copy()
-        up_body = orientation[2]
+        up_body = orientation.T @ target if airborne and target is not None else orientation[2]
         tilt = math.atan2(math.hypot(up_body[0], up_body[1]), up_body[2])
         axis = np.array([-up_body[1], up_body[0]])
         length = np.linalg.norm(axis)

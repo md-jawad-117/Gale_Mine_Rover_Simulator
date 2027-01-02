@@ -1,7 +1,6 @@
 """Route replay in local SLAM coordinates. Only the simulated range driver sees world poses."""
 import math
 import numpy as np
-import mujoco as mj
 
 
 def bumper_ranges(drive,scale):

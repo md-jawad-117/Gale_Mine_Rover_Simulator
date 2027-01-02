@@ -47,10 +47,72 @@ def colors(points):
                             [(48,48,250,255),(104,223,206,100),(222,203,99,65)]]).astype(np.uint8)
 
 
-class Survey:
-    def __init__(self,drive):
+class OnboardLidar:
+    """Shared simulated scanner. World geometry stays inside the range sensor."""
+
+    def __init__(self, drive):
         d = drive.data
         self.site = drive.model.site("rover_scanner").id
+        self.geo = drive.kit is not None
+        joint = "rover_lift" if self.geo else "rover_scan_lift"
+        self.lift = d.joint(joint).qpos
+        self.ids = np.empty(160*16,np.int32)
+        self.ranges = np.empty(len(self.ids))
+        self.patch = None
+        if drive.terrain is not None:
+            from local_rays import LocalField
+            self.patch = LocalField(drive.model,RANGE)
+            self.rocks = np.flatnonzero((drive.model.geom_group==5)&(drive.model.geom_bodyid!=0))
+        self.allowed = np.ones(6,np.uint8)
+        self.allowed[5] = 0
+        self.robot = drive.model.body_rootid[drive.model.geom_bodyid] == drive.model.body_rootid[drive.chassis]
+
+    def lever(self,drive):
+        if self.geo:
+            z = sum(drive.data.joint("rover_"+n).qpos[0] for n in ("lift","isolator"))
+            return np.array([.025,0,.437+z])
+        scale = 1.3 if drive.preset=="cargo" else 1.
+        return np.array([.17*scale,0,.41*scale+self.lift[0]])
+
+    def cast(self,drive,origin,vec,exclude,ids,dist,limit):
+        d = drive.data
+        # Separate terrain rays while retaining the nearby rock pool.
+        terrain = self.patch is not None and not drive.underground
+        if terrain:
+            drive.model.geom_group[self.rocks] = 0
+        try:
+            args = (drive.model,d,origin,vec,self.allowed,True,exclude,ids,dist)
+            try:
+                mj.mj_multiRay(*args,None,len(ids),limit)
+            except TypeError:  # Older MuJoCo bindings omit the normal buffer.
+                mj.mj_multiRay(*args,len(ids),limit)
+        finally:
+            if terrain:
+                drive.model.geom_group[self.rocks] = 5
+        if terrain:
+            ground = self.patch.intersect(origin,vec,limit)
+            closer = (ground>0)&((dist<0)|(ground<dist))
+            ids[closer] = drive.surface
+            dist[closer] = ground[closer]
+
+    def measure(self, drive, rng):
+        # World pose is used ONLY for sensor simulation. Register local ranges with odometry.
+        d = drive.data
+        yaw,el = np.meshgrid((np.arange(160)+rng.random())*math.tau/160,
+                             np.deg2rad(np.linspace(-32,28,16)))
+        rays = np.stack([np.cos(el)*np.cos(yaw),np.cos(el)*np.sin(yaw),np.sin(el)],axis=-1).reshape(-1,3)
+        vec = (rays @ d.site_xmat[self.site].reshape(3,3).T).ravel()
+        self.cast(drive,d.site_xpos[self.site],vec,drive.model.site_bodyid[self.site],
+                  self.ids,self.ranges,RANGE)
+        keep = (self.ids>=0)&(~self.robot[self.ids])&(self.ranges>.35)&(self.ranges<=RANGE)
+        distances = self.ranges[keep]+rng.normal(0,.015,keep.sum())
+        return yaw, rays, keep, distances
+
+
+class Survey(OnboardLidar):
+    def __init__(self,drive):
+        d = drive.data
+        super().__init__(drive)
         self.speed = d.sensor("rover_speed3").data
         self.accel = d.sensor("rover_acc3").data
         self.graph = Graph()
@@ -62,9 +124,6 @@ class Survey:
         self.force = np.zeros(3)
         self.samples = 0
         self.velocity = np.zeros(3)
-        self.geo = drive.kit is not None
-        joint = "rover_lift" if self.geo else "rover_scan_lift"
-        self.lift = d.joint(joint).qpos
         self.mount = self.lever(drive)
         self.kit = drive.kit
         self.gyro = d.sensor("rover_gyro3").data
@@ -93,17 +152,6 @@ class Survey:
         self.saved = 0
         self.preview = np.empty((0,3))
         self.distance = 0.
-        self.ids = np.empty(160*16,np.int32)
-        self.ranges = np.empty(len(self.ids))
-        self.patch = None
-        if drive.terrain is not None:
-            from local_rays import LocalField
-            self.patch = LocalField(drive.model,RANGE)
-            self.rocks = np.flatnonzero((drive.model.geom_group==5)&(drive.model.geom_bodyid!=0))
-        self.allowed = np.ones(6,np.uint8)
-        self.allowed[5] = 0
-        self.robot = drive.model.body_rootid[drive.model.geom_bodyid] == drive.model.body_rootid[drive.chassis]
-
     @property
     def active(self):
         return self._active
@@ -115,13 +163,6 @@ class Survey:
             self.kit.target = .44 if value else 0.
         self.force.fill(0)
         self.samples = 0
-
-    def lever(self,drive):
-        if self.geo:
-            z = sum(drive.data.joint("rover_"+n).qpos[0] for n in ("lift","isolator"))
-            return np.array([.025,0,.437+z])
-        scale = 1.3 if drive.preset=="cargo" else 1.
-        return np.array([.17*scale,0,.41*scale+self.lift[0]])
 
     def step(self,drive):
         dt = drive.model.opt.timestep
@@ -155,38 +196,9 @@ class Survey:
         mj.mju_quatIntegrate(self.q,gyro,dt)
         mj.mju_quat2Mat(self.rotation.ravel(),self.q)
 
-    def cast(self,drive,origin,vec,exclude,ids,dist,limit):
-        d = drive.data
-        # Separate terrain rays while retaining the nearby rock pool.
-        terrain = self.patch is not None and not drive.underground
-        if terrain:
-            drive.model.geom_group[self.rocks] = 0
-        try:
-            args = (drive.model,d,origin,vec,self.allowed,True,exclude,ids,dist)
-            try:
-                mj.mj_multiRay(*args,None,len(ids),limit)
-            except TypeError:  # Older MuJoCo bindings omit the normal buffer.
-                mj.mj_multiRay(*args,len(ids),limit)
-        finally:
-            if terrain:
-                drive.model.geom_group[self.rocks] = 5
-        if terrain:
-            ground = self.patch.intersect(origin,vec,limit)
-            closer = (ground>0)&((dist<0)|(ground<dist))
-            ids[closer] = drive.surface
-            dist[closer] = ground[closer]
-
     def scan(self,drive):
-        # World pose is used ONLY for sensor simulation. Register local ranges with odometry.
         d = drive.data
-        yaw,el = np.meshgrid((np.arange(160)+self.rng.random())*math.tau/160,
-                             np.deg2rad(np.linspace(-32,28,16)))
-        rays = np.stack([np.cos(el)*np.cos(yaw),np.cos(el)*np.sin(yaw),np.sin(el)],axis=-1).reshape(-1,3)
-        vec = (rays @ d.site_xmat[self.site].reshape(3,3).T).ravel()
-        self.cast(drive,d.site_xpos[self.site],vec,drive.model.site_bodyid[self.site],
-                  self.ids,self.ranges,RANGE)
-        keep = (self.ids>=0)&(~self.robot[self.ids])&(self.ranges>.35)&(self.ranges<=RANGE)
-        distances = self.ranges[keep]+self.rng.normal(0,.015,keep.sum())
+        yaw, rays, keep, distances = self.measure(drive, self.rng)
         raw = np.full(len(rays),np.nan,np.float32)
         raw[keep] = distances
         self.raw.append((yaw[0,0],raw))

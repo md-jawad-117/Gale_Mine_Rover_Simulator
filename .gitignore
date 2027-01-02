@@ -2,3 +2,11 @@
 __pycache__/
 *.py[cod]
 results/
+.pytest_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+.DS_Store
+Thumbs.db

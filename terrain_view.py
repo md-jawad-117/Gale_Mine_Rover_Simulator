@@ -19,7 +19,7 @@ IDENTITY = np.eye(3).ravel()
 ROCK_SIZE_CLASSES = (0, 1, 2, 3, 4)
 ROCK_SLOTS = 4
 BASE_ROCK_DENSITY = .40
-ROCK_FRACTION = .50
+ROCK_FRACTION = .25
 # New arrangement per launch, stable across resets and rover changes.
 ROCK_SEED = np.random.SeedSequence().entropy
 PORTAL_TILE = (3, 2)

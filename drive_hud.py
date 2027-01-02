@@ -123,8 +123,7 @@ class Hud:
         self.buttons = []
         self.slider = (0, 0, 0, 0)
         self.map_rect = None
-        self.cached_map = None
-        self.cached_side = 0
+        self.map_texture = None
 
     def layout(self, width, height, map_mode):
         self.size = (width, height)
@@ -159,6 +158,16 @@ class Hud:
         state = "ON" if enabled else "OFF"
         self.button(context, box, f"STABILITY {state} [G]", ("stability", None),
                     selected=enabled, color=INK if enabled else AMBER)
+
+    def gas_switch(self, context, box, enabled):
+        state = "ON" if enabled else "OFF"
+        self.button(context, box, f"COLD GAS {state} [X]", ("gas", None),
+                    selected=enabled, color=INK if enabled else AMBER)
+
+    def predictor_switch(self, context, box, perception):
+        name = "LIDAR+IMU" if perception else "SIM MAP"
+        self.button(context, box, f"{name} [P]", ("predictor", None),
+                    selected=perception, color=CYAN if perception else INK)
 
     def hit(self, x, y):
         if self.inside(self.slider, x, y):
@@ -256,7 +265,9 @@ class Hud:
             label(context, width-127, dial+152, f"{heading:05.1f} deg " + ("L" if drive.survey else "N"), MUTED)
             if drive.stability is not None:
                 self.stability_switch(context, (width-163, dial+171, 148, 26), drive.stability.enabled)
-                self.stability_readout(context, drive.stability, width-15, dial+197)
+                self.gas_switch(context, (width-163, dial+200, 148, 26), drive.cold_gas.enabled)
+                self.predictor_switch(context, (width-163, dial+229, 148, 26), drive.cold_gas.perception)
+                self.stability_readout(context, drive.stability, width-15, dial+255)
             if drive.waypoint is not None and drive.site == "gale":
                 delta = np.asarray(drive.waypoint) - drive.position[:2]
                 forward = drive.orientation[:2, 0]
@@ -280,17 +291,46 @@ class Hud:
             self.buttons.append(((x-5, y-5, 10, 10), action))
             self.buttons.append(((x+7, y-9+label_offset, text_width+8, 18), action))
 
+    def draw_map_texture(self, left, top, side):
+        GL.glEnable(GL.GL_TEXTURE_2D)
+        try:
+            if self.map_texture is None:
+                self.map_texture = int(GL.glGenTextures(1))
+                GL.glBindTexture(GL.GL_TEXTURE_2D, self.map_texture)
+                GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MIN_FILTER, GL.GL_NEAREST)
+                GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MAG_FILTER, GL.GL_NEAREST)
+                GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_WRAP_S, GL.GL_CLAMP_TO_EDGE)
+                GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_WRAP_T, GL.GL_CLAMP_TO_EDGE)
+                GL.glPushClientAttrib(GL.GL_CLIENT_PIXEL_STORE_BIT)
+                try:
+                    GL.glPixelStorei(GL.GL_UNPACK_ALIGNMENT, 1)
+                    GL.glPixelStorei(GL.GL_UNPACK_ROW_LENGTH, 0)
+                    GL.glPixelStorei(GL.GL_UNPACK_SKIP_PIXELS, 0)
+                    GL.glPixelStorei(GL.GL_UNPACK_SKIP_ROWS, 0)
+                    height, width = self.photo.shape[:2]
+                    GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_RGB, width, height, 0,
+                                    GL.GL_RGB, GL.GL_UNSIGNED_BYTE, self.photo)
+                finally:
+                    GL.glPopClientAttrib()
+            else:
+                GL.glBindTexture(GL.GL_TEXTURE_2D, self.map_texture)
+            GL.glTexEnvi(GL.GL_TEXTURE_ENV, GL.GL_TEXTURE_ENV_MODE, GL.GL_REPLACE)
+            GL.glBegin(GL.GL_QUADS)
+            for u, v, x, y in ((0, 1, left, top), (1, 1, left+side, top),
+                               (1, 0, left+side, top+side), (0, 0, left, top+side)):
+                GL.glTexCoord2f(u, v)
+                GL.glVertex2f(x, y)
+            GL.glEnd()
+        finally:
+            GL.glDisable(GL.GL_TEXTURE_2D)
+
     def show_map(self, drive, context, width, height, preset, wheel_scale, status, design=None,
-                 stability_enabled=None):
+                 stability_enabled=None, gas_enabled=False, perception=False):
         self.layout(width, height, True)
         left, top, side = self.map_rect
-        if self.cached_side != side:
-            indices = np.minimum((np.arange(side) * len(self.photo) / side).astype(int), len(self.photo)-1)
-            self.cached_map = np.ascontiguousarray(self.photo[indices[:, None], indices[None, :]])
-            self.cached_side = side
         mj.mjr_rectangle(mj.MjrRect(0, 0, width, height), .039, .062, .071, 1.)
-        mj.mjr_drawPixels(self.cached_map.ravel(), None, mj.MjrRect(left, height-top-side, side, side), context)
         with canvas(width, height):
+            self.draw_map_texture(left, top, side)
             rect(12, 44, 209, min(height-57, 619), PANEL)
             label(context, left, 33, "GALE CRATER   /   FIELD MAP")
             label(context, left+side-33, 32, "N")
@@ -320,8 +360,11 @@ class Hud:
             if preset in ("survey", "cargo", "geotech"):
                 if stability_enabled is None:
                     stability_enabled = drive.stability.enabled if drive.stability is not None else True
-                self.stability_switch(context, (24, 553, 180, 26), stability_enabled)
-            label(context, 25, 602, "Backspace clears waypoint.", MUTED)
+                top_switch, stride = (548, 24) if height < 645 else (553, 29)
+                self.stability_switch(context, (24, top_switch, 180, stride-3), stability_enabled)
+                self.gas_switch(context, (24, top_switch+stride, 180, stride-3), gas_enabled)
+                self.predictor_switch(context, (24, top_switch+2*stride, 180, stride-3), perception)
+            label(context, 25, 653, "Backspace clears waypoint.", MUTED)
             if status:
                 limit = max(12, (side-24)//11)
                 message = status if len(status) <= limit else status[:limit-3]+"..."

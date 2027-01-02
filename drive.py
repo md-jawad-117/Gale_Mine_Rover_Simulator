@@ -5,6 +5,7 @@ from pathlib import Path
 import math
 import time
 
+from cold_gas import ColdGasRecovery, add_nozzles
 import geotech
 import leveling
 from return_home import ReturnHome
@@ -57,7 +58,11 @@ def surface_z(model, data, x, y, terrain_only=False):
 
 class Drive:
     def __init__(self, site, rover_path=None, config_path=None, spawn=None, *,
-                 preset=None, wheel_scale=1., design=None, earth=False):
+                 preset=None, wheel_scale=1., design=None, earth=False, cold_gas=False, gas_height=.35, landing=True, perception=False,
+                 flight_options=None, ground_assist=True):
+        self.ground_assist = ground_assist
+        self.flight_options = flight_options
+        self.gas_height, self.landing = gas_height, landing
         self.earth = earth
         self.kit = None
         geo = preset=="geotech"
@@ -67,9 +72,10 @@ class Drive:
         self.wheel_scale = 1. if self.preset == "custom" else wheel_scale
         self.design = (design or default_design(self.preset)) if self.preset in ("survey", "cargo", "geotech") else None
         self.stability = None
+        self.cold_gas = None
         self.wheel_loads = None
         self.soil_loads = {}
-        self.max_speed = 4. if site == "gale" else 1.75
+        self.max_speed = 20.
         self.waypoint = None
         self.underground = False
         scene_file = "gale-interactive.xml" if site == "gale" else SCENES[site]
@@ -88,6 +94,7 @@ class Drive:
             design_rover(rover, config, self.design, platform_scale, geo)
             leveling.install(rover)
             add_reaction_wheels(rover, config["chassis"], platform_scale)
+            add_nozzles(rover, config["chassis"], platform_scale)
         self.survey = None
         if geo:
             geotech.payload(rover)
@@ -164,6 +171,7 @@ class Drive:
         self.motion = np.zeros(2)
         self.look_yaw = self.look_pitch = 0.
         style = self.design.wheel if self.design else "trail"
+        self.grip_multiplier = 1.25 if self.preset != "custom" else 1.
         self.soil_grip, self.soil_shear = TREAD_SOIL[style]
         self.zoom = 4.0 if site == "gale" else 3.0
         self.gate_open = False
@@ -171,6 +179,7 @@ class Drive:
         wheel_positions = []
         for wheel in config["wheels"]:
             geom = resolve(self.model, mj.mjtObj.mjOBJ_GEOM, "rover_" + wheel["geom"])
+            self.model.geom_friction[geom, 0] *= self.grip_multiplier
             motor = resolve(self.model, mj.mjtObj.mjOBJ_ACTUATOR, "rover_" + wheel["actuator"])
             offset = self.data.geom_xpos[geom] - self.position
             side = wheel.get("side")
@@ -213,6 +222,7 @@ class Drive:
                                              [wheel[0][1] for wheel in self.soil_wheels], platform_scale)
             self.level = leveling.Leveling(self)
             self.stability.level = self.level
+            self.cold_gas = ColdGasRecovery(self, platform_scale, cold_gas, perception, flight_options)
         self.reset()
 
     @property
@@ -242,6 +252,9 @@ class Drive:
         self.soil_info = None
         if self.stability is not None:
             self.stability.reset()
+        if self.cold_gas is not None:
+            self.cold_gas.reset()
+            self.cold_gas.navigator.reset()
         if self.wheel_loads is not None:
             self.wheel_loads.reset()
         if self.level:
@@ -259,6 +272,8 @@ class Drive:
         if self.site == "gale":
             for _ in range(round(.33 / self.model.opt.timestep)):
                 self.step_terrain()
+                if self.cold_gas is not None:
+                    self.cold_gas.navigator.integrate(self.data, self.model.opt.timestep)
             self.data.time = 0.
             mj.mj_forward(self.model, self.data)
         self.dust = WheelDust()
@@ -287,6 +302,24 @@ class Drive:
         self.underground = underground
         mask = int(not underground)
         self.model.geom_contype[self.surface] = self.model.geom_conaffinity[self.surface] = mask
+
+    def ground_height(self, x, y):
+        """Sample the driving surface without hitting the rover or tunnel ceiling."""
+        if self.site == "gale" and not self.underground:
+            try:
+                return approach_height(x, y, surface_z(self.model, self.data, x, y, terrain_only=True))
+            except ValueError:
+                return None
+        origin = np.array([x, y, self.position[2]+4.])
+        distance = mj.mj_rayMesh(self.model, self.data, self.mine_floor, origin, DOWN)
+        if self.site == "mine" and x < -1.:
+            for name in ("start_pad", "access_ramp", "north_apron", "south_apron"):
+                g = self.model.geom(name).id
+                hit = mj.mju_rayGeom(self.data.geom_xpos[g], self.data.geom_xmat[g],
+                                     self.model.geom_size[g], origin, DOWN, mj.mjtGeom.mjGEOM_BOX)
+                if hit >= 0. and (distance < 0. or hit < distance):
+                    distance = hit
+        return origin[2]-distance if distance >= 0. else None
 
     def elevation(self):
         x, y, z = self.position
@@ -330,8 +363,15 @@ class Drive:
             boost,precision = True,False
         self.camera_driving = bool(throttle or turn)
         limit = self.max_speed * (1. if boost else .2125 if precision else .5625)
+        target = wrench = navigator = None
+        if self.cold_gas is not None and self.cold_gas.enabled:
+            wrench = self.cold_gas.update(self)
+            target = self.cold_gas.target
+        # The X switch changes propulsion, not the attitude sensor used by G.
+        if self.cold_gas is not None and self.cold_gas.perception:
+            navigator = self.cold_gas.navigator
         if self.stability is not None:
-            self.stability.update(self.model, self.data, self.orientation, self.soil_support)
+            self.stability.update(self.model, self.data, self.orientation, self.soil_support, target, navigator)
         near_closed_gate = (
             self.gate is not None and abs(self.position[0] + 20) < 3
             and self.data.qpos[self.gate_qpos] < 2.1
@@ -361,7 +401,19 @@ class Drive:
             target = self.lift_range if self.survey and self.survey.active else 0.
             rate = self.model.opt.timestep * .45
             self.data.ctrl[self.lift_motor] += np.clip(target-self.data.ctrl[self.lift_motor],-rate,rate)
-        self.step_terrain()
+        if wrench is None:
+            self.step_terrain()
+        else:
+            # Add to any winch or other external wrench for this physics step only.
+            applied = self.data.xfrc_applied[self.chassis]
+            previous = applied.copy()
+            applied += wrench
+            try:
+                self.step_terrain()
+            finally:
+                applied[:] = previous
+        if self.cold_gas is not None:
+            self.cold_gas.navigator.integrate(self.data, self.model.opt.timestep)
         if self.wheel_loads is not None:
             self.wheel_loads.sample(self.model, self.data, self.soil_loads)
         if self.stability is not None:
@@ -420,7 +472,7 @@ class Drive:
             _name, center, radius, (stiffness, friction, shear, drag) = test
             edge = 1. - float(np.clip((radius - math.hypot(gx-center[0], gy-center[1])) / 3., 0., 1.))
             row = apply_soil_force(model, data, wheel, h, normal, stiffness + 225000. * edge,
-                                   self.soil_grip*friction*(1.-edge) + .76*edge,
+                                   self.grip_multiplier*(self.soil_grip*friction*(1.-edge) + .76*edge),
                                    shear*self.soil_shear, drag * (1. - .8*edge), self.soil_loads)
             if row[6] > 0:
                 samples.append((abs(row[4]), row[5]))
@@ -652,8 +704,8 @@ def update_view(drive, options, camera, scene, categories, aspect):
         model.geom_group[:] = groups
 
 
-def render(drive, options, camera, scene, context, width, height, view, status):
-    drive.camera(camera, view)
+def render_world(drive, options, camera, scene, context, width, height, view):
+    """Draw the simulation before adding interactive HUD overlays."""
     options.geomgroup[3] = view != "overview"
     options.geomgroup[4] = view != "overview"
     options.geomgroup[5] = view == "overview"
@@ -689,7 +741,14 @@ def render(drive, options, camera, scene, context, width, height, view, status):
                      drive.design.damper)
     if drive.kit:
         drive.kit.draw(scene)
+    if drive.cold_gas is not None and view != "overview":
+        drive.cold_gas.draw(scene, drive.data.time)
     mj.mjr_render(viewport, scene, context)
+
+
+def render(drive, options, camera, scene, context, width, height, view, status):
+    drive.camera(camera, view)
+    render_world(drive, options, camera, scene, context, width, height, view)
     title, description = drive.location()
     x, y, z = drive.position
     velocity = np.empty(6)
@@ -729,6 +788,8 @@ def render(drive, options, camera, scene, context, width, height, view, status):
         info = (f"Geotech   {np.linalg.norm(velocity[3:5]):.2f} m/s\nSIM CO {co:.1f} ppm  {temp:.1f} C"
                 f"\nDust {dust:.2f} mg/m3\nMast {drive.kit.extension*100:.0f} cm  {drive.kit.cable_force:.0f} N"
                 "\nT Mast  O Cam  B LED")
+    if drive.cold_gas is not None:
+        info += "\n" + drive.cold_gas.status
     controls = "WASD   Drive    Shift   Fast    Ctrl   Slow    Space   Brake    C   Map    R   Reset"
     if drive.gate is not None:
         controls += "     E   Gate    M   Mine view"
@@ -782,6 +843,8 @@ def launch(drive,auto_record=False):
         wheel_scale = drive.wheel_scale
         selection_design = drive.design
         stability_enabled = drive.stability.enabled if drive.stability is not None else True
+        cold_gas_enabled = drive.cold_gas is not None and drive.cold_gas.enabled
+        perception = drive.cold_gas is not None and drive.cold_gas.perception
         travel = None
         slider_drag = False
         message = ""
@@ -823,6 +886,18 @@ def launch(drive,auto_record=False):
             if drive.stability is not None:
                 drive.stability.set_enabled(drive.data, stability_enabled)
 
+        def toggle_predictor():
+            nonlocal perception
+            perception = not perception
+            if drive.cold_gas is not None:
+                drive.cold_gas.set_perception(perception)
+
+        def toggle_gas():
+            nonlocal cold_gas_enabled
+            cold_gas_enabled = not cold_gas_enabled
+            if drive.cold_gas is not None:
+                drive.cold_gas.set_enabled(cold_gas_enabled)
+
         def on_click(_window, button, action, _mods):
             nonlocal travel, selection, wheel_scale, selection_design, slider_drag
             if button == glfw.MOUSE_BUTTON_MIDDLE and action == glfw.PRESS:
@@ -850,6 +925,10 @@ def launch(drive,auto_record=False):
             if command == "speed":
                 drive.max_speed = value
                 slider_drag = True
+            elif command == "predictor":
+                toggle_predictor()
+            elif command == "gas":
+                toggle_gas()
             elif command == "stability":
                 toggle_stability()
             elif map_open and command == "preset" and value != selection:
@@ -939,6 +1018,15 @@ def launch(drive,auto_record=False):
                 drive.waypoint = None
             elif key == glfw.KEY_L:
                 drive.wheel_loads.peak.fill(0.)
+            elif key == glfw.KEY_Z and not map_open and drive.cold_gas is not None:
+                drive.ground_assist = not drive.ground_assist
+                drive.cold_gas.set_ground(drive.ground_assist)
+                message = "Ground roll assist " + ("ON" if drive.ground_assist else "OFF")
+                message_until = time.monotonic()+2.
+            elif key == glfw.KEY_P and (selection_design is not None if map_open else drive.cold_gas is not None):
+                toggle_predictor()
+            elif key == glfw.KEY_X and (selection_design is not None if map_open else drive.cold_gas is not None):
+                toggle_gas()
             elif key == glfw.KEY_G and (drive.stability is not None or
                                         (map_open and selection in ("survey", "cargo", "geotech"))):
                 toggle_stability()
@@ -983,7 +1071,11 @@ def launch(drive,auto_record=False):
                     else:
                         custom_rover, custom_config = drive.custom if selection == "custom" else (None, None)
                         updated = Drive(site, custom_rover, custom_config, coordinates,
-                                        preset=selection, wheel_scale=wheel_scale, design=selection_design, earth=drive.earth)
+                                        preset=selection, wheel_scale=wheel_scale, design=selection_design,
+                                        earth=drive.earth, cold_gas=cold_gas_enabled,
+                                        gas_height=drive.gas_height, landing=drive.landing,
+                                        perception=perception, flight_options=drive.flight_options,
+                                        ground_assist=drive.ground_assist)
                         updated.max_speed = drive.max_speed
                         updated.waypoint = drive.waypoint
                         if updated.stability is not None:
@@ -1026,7 +1118,8 @@ def launch(drive,auto_record=False):
                 timed_status = message if now < message_until else ""
                 if map_open:
                     hud.show_map(drive, context, width, height, selection, wheel_scale, timed_status,
-                                 design=selection_design, stability_enabled=stability_enabled)
+                                 design=selection_design, stability_enabled=stability_enabled,
+                                 gas_enabled=cold_gas_enabled, perception=perception)
                 else:
                     status = timed_status or ("" if captured else "Click to grab mouse | Tab to adjust speed")
                     render(drive, options, camera, scene, context, width, height, view, status)
